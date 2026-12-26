@@ -1,24 +1,46 @@
-const key="carnet-app-8b3d57b957eb",shell=["./","./app.js","./app.webmanifest","./content.js","./features/05-009-cover.png","./icon-192.png","./icon-512.png","./images/italic.woff2","./images/roman.woff2","./minis.js","./monogram.svg","./style.css"];
-const base=self.registration.scope;
-self.addEventListener('install',e=>e.waitUntil((async()=>{
- const cache=await caches.open(key);
- await cache.addAll(shell.map(name=>new Request(new URL(name,base),{cache:'reload'})));
- await self.skipWaiting();
-})()));
+// Each issue carries its own cover, UI, contents and five long reads.
+// No install-time downloads of the full library, animations or preview packs.
+const home = self.registration.scope;
+const latest = 'carnet-app-reader-20261226.3';
+const assets = 'carnet-static-20261226.3';
+const index = new URL('./',home).href;
+async function stage(){
+ const store = await caches.open(latest);
+ // Reuse the HTML already loaded by this client when the browser caches it.
+ try{
+  const pages = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  const recent = pages.map(x=>new URL(x.url)).find(u=>u.href.startsWith(home)&&u.search==='?v=3');
+  const r=await fetch(recent?index+'?v=3':index,{cache:'force-cache'});
+  if(r.ok&&!r.redirected&&r.type==='basic'&&(await r.clone().text()).includes('window.finishReadingIssue('))await store.put(index,r)
+ }catch{}
+ await self.skipWaiting()
+}
+self.addEventListener('install',e=>e.waitUntil(stage()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
- await Promise.all((await caches.keys()).filter(k=>k.startsWith('carnet-app-')&&k!==key).map(k=>caches.delete(k)));
  await self.clients.claim();
+ const keys=await caches.keys();
+ const ready=await (await caches.open(latest)).match(index);
+ if(ready)await Promise.all(keys.filter(k=>k!==latest&&k.startsWith('carnet-app-')).map(k=>caches.delete(k)));
 })()));
 self.addEventListener('fetch',e=>{
  const req=e.request,u=new URL(req.url);
- if(req.method!=='GET'||u.search||!u.href.startsWith(base))return;
- const path=u.href.slice(base.length);
- if(!shell.includes('./'+path)&&! /^(features|images|works)\/[a-zA-Z0-9_.-]+$/.test(path))return;
- e.respondWith((async()=>{
-  const cache=await caches.open(key),hit=await cache.match(req);
-  if(hit)return hit;
-  const result=await fetch(req);
-  if(result.ok&&result.type==='basic'&&!result.redirected)try{await cache.put(req,result.clone())}catch{}
-  return result
- })())
+ if(req.method!=='GET'||!u.href.startsWith(home)||req.headers.has('range'))return;
+ const rel=u.pathname.slice(new URL(home).pathname.length);
+ const nav=req.mode==='navigate'&&(rel===''||rel==='index.html');
+ if(!nav&&(u.search||!(/^(?:pack|features|images|lite|works)\/[\w.-]+$/.test(rel)||/^(?:icon-(192|512)\.png|monogram\.svg|app\.webmanifest)$/.test(rel))))return;
+ const operation=(async()=>{
+  const c=await caches.open(nav?latest:assets);
+  const key=nav?index:req;
+  const hit=await c.match(key);
+  if(hit&&!nav)return {result:hit};
+  const network=fetch(req);
+  const saving=network.then(r=>{
+   const html=r.headers.get('content-type')?.includes('text/html');
+   if(r.ok&&r.type==='basic'&&!r.redirected&&(nav?html:!html))return c.put(key,r.clone());
+  }).catch(()=>{});
+  // Stream uncached responses immediately; cache writing never blocks display.
+  return {result:hit||network,saving};
+ })();
+ e.respondWith(operation.then(x=>x.result));
+ e.waitUntil(operation.then(x=>x.saving).catch(()=>{}))
 });
