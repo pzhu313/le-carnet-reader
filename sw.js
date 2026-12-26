@@ -1,7 +1,7 @@
 // Each issue carries its own cover, UI, contents and five long reads.
 // No install-time downloads of the full library, animations or preview packs.
 const home = self.registration.scope;
-const latest = 'carnet-app-reader-20261226.3';
+const latest = 'carnet-app-reader-20261226.4';
 const assets = 'carnet-static-20261226.3';
 const index = new URL('./',home).href;
 async function stage(){
@@ -9,9 +9,9 @@ async function stage(){
  // Reuse the HTML already loaded by this client when the browser caches it.
  try{
   const pages = await self.clients.matchAll({type:'window',includeUncontrolled:true});
-  const recent = pages.map(x=>new URL(x.url)).find(u=>u.href.startsWith(home)&&u.search==='?v=3');
-  const r=await fetch(recent?index+'?v=3':index,{cache:'force-cache'});
-  if(r.ok&&!r.redirected&&r.type==='basic'&&(await r.clone().text()).includes('window.finishReadingIssue('))await store.put(index,r)
+  const recent = pages.map(x=>new URL(x.url)).find(u=>u.pathname===new URL('read.html',home).pathname);
+  const r=await fetch(recent?recent.href.split('#')[0]:new URL('read.html',home).href,{cache:'force-cache'});
+  if(r.ok&&!r.redirected&&r.type==='basic'&&(await r.clone().text()).includes('data-picture'))await store.put(index,r)
  }catch{}
  await self.skipWaiting()
 }
@@ -26,8 +26,8 @@ self.addEventListener('fetch',e=>{
  const req=e.request,u=new URL(req.url);
  if(req.method!=='GET'||!u.href.startsWith(home)||req.headers.has('range'))return;
  const rel=u.pathname.slice(new URL(home).pathname.length);
- const nav=req.mode==='navigate'&&(rel===''||rel==='index.html');
- if(!nav&&(u.search||!(/^(?:pack|features|images|lite|works)\/[\w.-]+$/.test(rel)||/^(?:icon-(192|512)\.png|monogram\.svg|app\.webmanifest)$/.test(rel))))return;
+ const nav=req.mode==='navigate'&&(rel===''||rel==='index.html'||rel==='read.html');
+ if(!nav&&(u.search||!(/^(?:pack|features|images|lite|works|motion|plates|artwork)\/[\w.-]+$/.test(rel)||/^(?:icon-(192|512)\.png|monogram\.svg|app\.webmanifest)$/.test(rel))))return;
  const operation=(async()=>{
   const c=await caches.open(nav?latest:assets);
   const key=nav?index:req;
